@@ -122,6 +122,15 @@
       <button class="btn mt-3" id="resetRates">Default rate pachha lavo</button>
     </div>
     <div class="card p-4">
+      <h2 class="font-extrabold text-lg">Karigar (Labour)</h2>
+      <p class="text-sm text-slate-600 mb-2">Navo karigar umero ke junа ne kadhi nakho. Kadhela karigar no junо hisab Summary ma rahese.</p>
+      <form id="wForm" class="flex gap-2 mb-2">
+        <input id="wName" type="text" autocomplete="off" placeholder="Navo karigar nu naam" class="flex-1 min-w-0 border-2 rounded-xl px-3 py-2 font-semibold" style="border-color:#cfcde6">
+        <button class="btn btn-dark" type="submit">Umero</button>
+      </form>
+      <div id="wList" class="divide-y divide-slate-200"></div>
+    </div>
+    <div class="card p-4">
       <h2 class="font-extrabold text-lg">Backup</h2>
       <p class="text-sm text-slate-600 mb-2">Data aa phone na browser ma j save thay chhe. Backup download kari rakho.</p>
       <div class="flex gap-2 flex-wrap">
@@ -176,7 +185,7 @@
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,deleteDoc,deleteField,onSnapshot,writeBatch}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-const WORKERS=["LALO","JAYESH","NATU P","HITESH","KANU","MAHESH C","NATUBHAI","RAMSINGH","SHAILESH","KABO","MAHESH","RAJU","BHARAT","NILESH","AMIT","VIJAY"];
+const DEFAULT_WORKERS=["LALO","JAYESH","NATU P","HITESH","KANU","MAHESH C","NATUBHAI","RAMSINGH","SHAILESH","KABO","MAHESH","RAJU","BHARAT","NILESH","AMIT","VIJAY"];
 /* Order as per paper register */
 const ITEMS=[
  ["an","AATHO N",135,1],["ab","AATHO B",135,1],["as","AATHO S",290,1],["day","ROJ",270,.5],
@@ -198,9 +207,12 @@ const firebaseConfig={
 const app=initializeApp(firebaseConfig);
 let db;try{db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){db=getFirestore(app)}
 const auth=getAuth(app);
+let workers=[...DEFAULT_WORKERS],archived=[],VW=[];   // workers = active list, archived = removed but have old data
 let rates={...DEFAULT_RATES},data={},unsubs=[];   // data: {date:{r:{id:rate}, w:{worker:{id:qty}}}}
 const dref=d=>doc(db,"days",d),rref=doc(db,"config","rates");
 const wr=p=>p.catch(e=>{console.error(e);setSync("err")});
+const allW=()=>[...workers,...archived.filter(w=>!workers.includes(w))];
+const visW=()=>[...workers,...archived.filter(w=>!workers.includes(w)&&Object.keys(data[curDate]?.w?.[w]||{}).length)];
 const hasData=d=>data[d]&&Object.values(data[d].w||{}).some(q=>Object.keys(q).length);
 
 const $=s=>document.querySelector(s);
@@ -212,7 +224,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 const nice=n=>+(+n).toFixed(2);
 const dayRates=d=>(data[d]&&data[d].r)||rates;
 const wTotal=(d,w)=>{const q=data[d]?.w?.[w]||{},r=dayRates(d);return ITEMS.reduce((s,i)=>s+(+q[i.id]||0)*(+r[i.id]||0),0)};
-const dayTotal=d=>WORKERS.reduce((s,w)=>s+wTotal(d,w),0);
+const dayTotal=d=>allW().reduce((s,w)=>s+wTotal(d,w),0);
 const prettyDate=s=>new Date(s+"T00:00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
 let curDate=iso(new Date()),view=window.innerWidth>=900?"grid":"list",tab="entry",shIdx=0;
 
@@ -265,21 +277,21 @@ function renderEntry(){
   updateHeader();
 }
 function renderList(){
-  const r=dayRates(curDate);
-  $("#listView").innerHTML=WORKERS.map((w,wi)=>{
+  const r=dayRates(curDate);VW=visW();
+  $("#listView").innerHTML=VW.map((w,wi)=>{
     const q=data[curDate]?.w?.[w]||{},t=wTotal(curDate,w),has=t>0;
     const chips=ITEMS.filter(i=>q[i.id]).map(i=>`<span class="chip">${esc(i.name)} × ${nice(q[i.id])}</span>`).join("");
     return `<button class="card wcard ${has?"has":""}" data-wi="${wi}">
-      <div class="flex items-center justify-between"><span class="text-lg font-extrabold">${esc(w)}</span><span class="text-lg font-extrabold ${has?"":"text-slate-400"}">${has?fmt(t):"Entry karo"}</span></div>
+      <div class="flex items-center justify-between"><span class="text-lg font-extrabold">${esc(w)}${workers.includes(w)?"":' <span class="text-xs font-semibold text-slate-400">(kadhela)</span>'}</span><span class="text-lg font-extrabold ${has?"":"text-slate-400"}">${has?fmt(t):"Entry karo"}</span></div>
       ${chips?`<div class="leading-tight">${chips}</div>`:""}</button>`;
   }).join("");
 }
 $("#listView").addEventListener("click",e=>{const b=e.target.closest("[data-wi]");if(b)openSheet(+b.dataset.wi)});
 
 function renderGrid(){
-  const r=dayRates(curDate),d=data[curDate];
+  const r=dayRates(curDate),d=data[curDate];VW=visW();
   let h="<thead><tr><th class='sl'>Worker</th>"+ITEMS.map(i=>`<th>${esc(i.name)}<br><span style="color:#f2b134">${(+r[i.id]).toFixed(2)}</span></th>`).join("")+"<th class='sr'>Total</th></tr></thead><tbody>";
-  WORKERS.forEach((w,wi)=>{
+  VW.forEach((w,wi)=>{
     h+=`<tr><td class="sl">${esc(w)}</td>`+ITEMS.map(i=>`<td><input class="q" type="number" inputmode="decimal" step="any" min="0" placeholder=" " data-w="${wi}" data-i="${i.id}" value="${d?.w?.[w]?.[i.id]??""}"></td>`).join("")+`<td class="sr" id="rt${wi}">${fmt(wTotal(curDate,w))}</td></tr>`;
   });
   h+="</tbody><tfoot><tr><td class='sl'>Total</td>"+ITEMS.map(i=>`<td id="ft_${i.id}"></td>`).join("")+"<td class='sr' id='ftAll'></td></tr></tfoot>";
@@ -287,13 +299,13 @@ function renderGrid(){
 }
 function footGrid(){
   const d=data[curDate];
-  ITEMS.forEach(i=>{let s=0;WORKERS.forEach(w=>s+=+(d?.w?.[w]?.[i.id])||0);$("#ft_"+i.id).textContent=s?nice(s):""});
+  ITEMS.forEach(i=>{let s=0;VW.forEach(w=>s+=+(d?.w?.[w]?.[i.id])||0);$("#ft_"+i.id).textContent=s?nice(s):""});
   $("#ftAll").textContent=fmt(dayTotal(curDate));
 }
 $("#grid").addEventListener("input",e=>{
   const t=e.target;if(!t.classList.contains("q"))return;
   if(+t.value<0){t.value="";return}
-  const w=WORKERS[+t.dataset.w];setQty(w,t.dataset.i,t.value);
+  const w=VW[+t.dataset.w];setQty(w,t.dataset.i,t.value);
   $("#rt"+t.dataset.w).textContent=fmt(wTotal(curDate,w));footGrid();updateHeader();
 });
 function setDate(s){if(!s)return;curDate=s;renderEntry()}
@@ -330,7 +342,7 @@ $("#applyRates").onclick=()=>{data[curDate].r={...rates};wr(setDoc(dref(curDate)
 function openSheet(wi){shIdx=wi;$("#sheet").classList.add("open");document.body.style.overflow="hidden";drawSheet()}
 function closeSheet(){$("#sheet").classList.remove("open");document.body.style.overflow="";renderEntry()}
 function drawSheet(){
-  const w=WORKERS[shIdx],r=dayRates(curDate),q=data[curDate]?.w?.[w]||{};
+  if(shIdx>=VW.length)shIdx=Math.max(VW.length-1,0);const w=VW[shIdx],r=dayRates(curDate),q=data[curDate]?.w?.[w]||{};
   $("#shName").textContent=w;$("#shDate").textContent=prettyDate(curDate);
   $("#shRows").innerHTML=ITEMS.map(i=>`<div class="irow ${q[i.id]?"on":""}" data-i="${i.id}">
     <div class="flex-1 min-w-0"><div class="font-extrabold leading-tight">${esc(i.name)}</div>
@@ -339,14 +351,14 @@ function drawSheet(){
     <input class="qin" type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="${q[i.id]??""}">
     <button class="step plus" data-d="1" aria-label="Plus">+</button></div>`).join("");
   $("#shRows").scrollTop=0;shTotal();
-  $("#shPrev").style.opacity=shIdx?1:.4;$("#shNext").textContent=shIdx<WORKERS.length-1?"Aagal →":"Pati gayu ✓";
+  $("#shPrev").style.opacity=shIdx?1:.4;$("#shNext").textContent=shIdx<VW.length-1?"Aagal →":"Pati gayu ✓";
 }
-function shTotal(){$("#shTotal").textContent=fmt(wTotal(curDate,WORKERS[shIdx]))}
+function shTotal(){$("#shTotal").textContent=fmt(wTotal(curDate,VW[shIdx]||""))}
 function shUpdateRow(row,v){
   const i=row.dataset.i,r=dayRates(curDate);
   row.classList.toggle("on",v>0);
   row.querySelector(".amt").innerHTML=`${(+r[i]).toFixed(2)} × ${nice(v)} = <b>${fmt(v*r[i])}</b>`;
-  setQty(WORKERS[shIdx],i,v);shTotal();
+  setQty(VW[shIdx],i,v);shTotal();
 }
 $("#shRows").addEventListener("click",e=>{
   const b=e.target.closest(".step");if(!b)return;
@@ -362,24 +374,24 @@ $("#shRows").addEventListener("input",e=>{
 $("#shRows").addEventListener("focusin",e=>{if(e.target.classList.contains("qin"))e.target.select()});
 $("#shClose").onclick=closeSheet;
 $("#shPrev").onclick=()=>{if(shIdx>0){shIdx--;drawSheet()}};
-$("#shNext").onclick=()=>{if(shIdx<WORKERS.length-1){shIdx++;drawSheet()}else closeSheet()};
+$("#shNext").onclick=()=>{if(shIdx<VW.length-1){shIdx++;drawSheet()}else closeSheet()};
 
 /* ---------- dashboard ---------- */
 function monthRange(off=0){const n=new Date();return[iso(new Date(n.getFullYear(),n.getMonth()+off,1)),iso(new Date(n.getFullYear(),n.getMonth()+off+1,0))]}
 function aggregate(from,to){
-  const rows=WORKERS.map(w=>({w,q:Object.fromEntries(ITEMS.map(i=>[i.id,0])),t:0}));
+  const rows=allW().map(w=>({w,q:Object.fromEntries(ITEMS.map(i=>[i.id,0])),t:0}));
   const items=Object.fromEntries(ITEMS.map(i=>[i.id,0]));let days=0;
   Object.keys(data).filter(d=>hasData(d)&&(!from||d>=from)&&(!to||d<=to)).forEach(d=>{
     days++;const r=dayRates(d);
     rows.forEach(row=>{const q=data[d].w[row.w]||{};ITEMS.forEach(i=>{const n=+q[i.id]||0;row.q[i.id]+=n;row.t+=n*(+r[i.id]||0);items[i.id]+=n*(+r[i.id]||0)})});
   });
-  return{rows,items,days};
+  return{rows:rows.filter(r=>workers.includes(r.w)||r.t>0),items,days};
 }
 function renderDash(){
   const today=iso(new Date()),[a,b]=monthRange(0),agg=aggregate(a,b);
   const total=agg.rows.reduce((s,r)=>s+r.t,0),ranked=[...agg.rows].filter(r=>r.t>0).sort((x,y)=>y.t-x.t);
   const maxW=ranked[0]?.t||1,itemArr=ITEMS.map(i=>({n:i.name,v:agg.items[i.id]})).filter(x=>x.v>0).sort((x,y)=>y.v-x.v),maxI=itemArr[0]?.v||1;
-  const workedToday=WORKERS.filter(w=>wTotal(today,w)>0).length;
+  const workedToday=allW().filter(w=>wTotal(today,w)>0).length;
   const days7=[...Array(7)].map((_,k)=>{const d=shift(today,k-6);return{d,v:dayTotal(d)}}),max7=Math.max(...days7.map(x=>x.v),1);
   const mName=new Date().toLocaleDateString("en-IN",{month:"long",year:"numeric"});
   $("#dash").innerHTML=`
@@ -399,8 +411,34 @@ function renderDash(){
     ${itemArr.length?itemArr.map(x=>`<div class="mb-2"><div class="flex justify-between text-sm font-semibold"><span>${esc(x.n)}</span><span>${fmt0(x.v)}</span></div><div class="bar" style="width:${Math.max(x.v/maxI*100,3)}%;background:linear-gradient(90deg,var(--ind),#6a6fd1)"></div></div>`).join(""):`<p class="text-slate-500 text-sm">Haju koi entry nathi.</p>`}</div>`;
 }
 
+/* ---------- workers (add / remove) ---------- */
+function renderWorkerMgr(){
+  $("#wList").innerHTML=workers.length?workers.map((w,i)=>`<div class="flex items-center justify-between py-2 gap-3"><span class="font-semibold">${esc(w)}</span><button class="btn" data-rm="${i}" style="min-height:40px;color:var(--mad);border-color:var(--mad)">Kadhi nakho</button></div>`).join(""):`<p class="text-sm text-slate-500 py-2">Koi karigar nathi. Upar thi umero.</p>`;
+}
+function saveWorkers(){wr(setDoc(rref,{workers,archived},{merge:true}));setSync("pending");renderWorkerMgr()}
+$("#wForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const inp=$("#wName"),n=inp.value.trim().replace(/\s+/g," ").toUpperCase();
+  if(!n)return;
+  if(/^__.*__$/.test(n)){alert("Aa naam chalshe nahi.");return}
+  if(workers.some(x=>x.toUpperCase()===n)){alert("Aa naam pehla thi list ma chhe.");return}
+  const old=archived.find(x=>x.toUpperCase()===n);
+  archived=archived.filter(x=>x!==old);
+  workers=[...workers,old||n];
+  inp.value="";saveWorkers();
+});
+$("#wList").addEventListener("click",e=>{
+  const b=e.target.closest("[data-rm]");if(!b)return;
+  const w=workers[+b.dataset.rm];if(w==null)return;
+  const used=Object.keys(data).some(d=>Object.keys(data[d]?.w?.[w]||{}).length);
+  if(!confirm(w+" ne list mathi kadhi nakhvo?"+(used?" Junа divas no hisab Summary ma rahese.":"")))return;
+  workers=workers.filter(x=>x!==w);
+  if(used&&!archived.includes(w))archived=[...archived,w];
+  saveWorkers();
+});
+
 /* ---------- rates ---------- */
-function renderRates(){
+function renderRates(){renderWorkerMgr();
   $("#rateList").innerHTML=ITEMS.map(i=>`<label class="flex items-center justify-between py-2 gap-3"><span class="font-semibold">${esc(i.name)}</span>
   <input type="number" inputmode="decimal" step="0.01" min="0" data-r="${i.id}" value="${(+rates[i.id]).toFixed(2)}" class="w-28 text-right border-2 rounded-xl px-2 py-2 font-bold" style="border-color:#cfcde6"></label>`).join("");
 }
@@ -411,7 +449,7 @@ $("#rateList").addEventListener("change",e=>{
 });
 $("#resetRates").onclick=()=>{if(confirm("Badha rate default par pachha jaay? Junа divas badlase nahi.")){rates={...DEFAULT_RATES};wr(setDoc(rref,{rates}));renderRates()}};
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-$("#backup").onclick=()=>download("payroll_backup_"+iso(new Date())+".json",JSON.stringify({rates,data}),"application/json");
+$("#backup").onclick=()=>download("payroll_backup_"+iso(new Date())+".json",JSON.stringify({rates,data,workers,archived}),"application/json");
 $("#restore").onchange=e=>{
   const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.rates||!o.data)throw 0;if(!confirm("Backup no data online database ma umervo? Je divas ni entry pehla thi chhe te backup ni entry thi badlai jashe."))return;importData(o)}catch(x){alert("Aa valid payroll backup file nathi.")}};
@@ -464,15 +502,21 @@ function startSync(){
     if(changed)refresh();
   },e=>{console.error(e);setSync("err");if(e.code==="permission-denied")alert("Aa email ne data vanchvani permission nathi. Firestore Rules ma tamaro email umero.")}));
   unsubs.push(onSnapshot(rref,s=>{
-    rates={...DEFAULT_RATES,...(s.data()?.rates||{})};
-    if(tab==="entry")renderEntry();updateHeader();
+    const c=s.data()||{};
+    rates={...DEFAULT_RATES,...(c.rates||{})};
+    workers=Array.isArray(c.workers)?c.workers:[...DEFAULT_WORKERS];
+    archived=Array.isArray(c.archived)?c.archived:[];
+    if(tab==="entry")renderEntry();else if(tab==="rates")renderWorkerMgr();else if(tab==="dash")renderDash();else if(tab==="summary")renderSummary();
+    updateHeader();
   }));
 }
 async function importData(o){
   try{
     const days=Object.entries(o.data||{});
     for(let k=0;k<days.length;k+=400){const b=writeBatch(db);days.slice(k,k+400).forEach(([d,v])=>b.set(dref(d),v));await b.commit()}
-    if(o.rates)await setDoc(rref,{rates:{...DEFAULT_RATES,...o.rates}},{merge:true});
+    const cfg={};if(o.rates)cfg.rates={...DEFAULT_RATES,...o.rates};
+    if(Array.isArray(o.workers)){cfg.workers=o.workers;cfg.archived=Array.isArray(o.archived)?o.archived:[]}
+    if(Object.keys(cfg).length)await setDoc(rref,cfg,{merge:true});
     alert(days.length+" divas no data upload thayo.");
   }catch(e){alert("Upload ma problem: "+e.message)}
 }
